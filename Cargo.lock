@@ -1316,7 +1316,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "time",
  "tokio",
  "toml",
@@ -1335,7 +1335,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "thiserror",
  "time",
  "toml",
@@ -1366,7 +1366,7 @@ dependencies = [
  "keystone-pki",
  "keystone-roles-anywhere",
  "p256",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "time",
 ]
 
@@ -1383,7 +1383,7 @@ dependencies = [
  "rustls-pki-types",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "time",
  "x509-parser",
  "zeroize",
@@ -1402,7 +1402,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "time",
  "zeroize",
 ]
@@ -1422,7 +1422,7 @@ dependencies = [
  "p256",
  "reqwest",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "time",
  "toml",
 ]
@@ -1445,7 +1445,7 @@ dependencies = [
  "keystone-roles-anywhere",
  "keystone-win32-sys",
  "p256",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "time",
 ]
 
@@ -1595,7 +1595,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
- "sha2 0.11.1",
+ "sha2 0.11.2",
 ]
 
 [[package]]
@@ -2151,9 +2151,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.1"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
+checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.0",
