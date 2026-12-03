@@ -5,11 +5,8 @@
 # nothing else. That way the release path is exercised routinely rather than only
 # at the moment it matters.
 #
-# The build matrix follows the design document's Platform Support section
-# exactly: Apple Silicon macOS and x86-64 Windows. Intel macOS is listed there as
-# "may be supported later after integration testing", so there is deliberately no
-# `x86_64-apple-darwin` entry — shipping a binary for a configuration the project
-# has not tested would make an untested claim.
+# Ship Apple Silicon macOS, x86-64 Windows, and x86-64 Linux builds. Linux
+# links against the TPM2 software stack from the Ubuntu 24.04 runner.
 name: Release
 
 on:
@@ -59,6 +56,11 @@ jobs:
             # does not have — Windows decides by extension. A container would
             # add an extraction step and protect nothing.
             archive: none
+          - name: linux-x86_64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            binary: keystone
+            archive: tar.gz
     steps:
       - uses: actions/checkout@v7
 
@@ -67,6 +69,12 @@ jobs:
           rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
           rustup default stable
           rustc --version
+
+      - name: Install Linux TPM dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libtss2-dev
 
       # `--locked` so a release binary is built from the dependency versions in
       # the committed lockfile and not from whatever resolves that day.
@@ -167,13 +175,13 @@ jobs:
         run: |
           # An empty glob would expand to a literal pattern and attach nothing,
           # so the file list is checked before the release is created rather than
-          # discovered as a release with no binaries on it. Four files: an
-          # archive and a checksum for each of the two platforms.
+          # discovered as a release with no binaries on it. Six files: an
+          # archive and a checksum for each of the three platforms.
           shopt -s nullglob
           assets=(dist/*.tar.gz dist/*.exe dist/*.sha256)
           printf '%s\n' "${assets[@]}"
-          if [ "${#assets[@]}" -ne 4 ]; then
-            echo "expected 4 assets, found ${#assets[@]}" >&2
+          if [ "${#assets[@]}" -ne 6 ]; then
+            echo "expected 6 assets, found ${#assets[@]}" >&2
             exit 1
           fi
 

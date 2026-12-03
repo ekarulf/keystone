@@ -284,7 +284,11 @@ fn check_identity(
                 Outcome::Pass(format!(
                     "restored {} ({})",
                     key.key_id(),
-                    profile.key_accessibility.describe()
+                    if cfg!(target_os = "linux") {
+                        crate::backend::KeyPolicy::new(profile.key_accessibility).describe()
+                    } else {
+                        profile.key_accessibility.describe().to_owned()
+                    }
                 )),
             );
             Some(key)

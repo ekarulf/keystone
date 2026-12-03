@@ -1,7 +1,7 @@
 # Keystone
 
-Hardware-backed temporary AWS credentials: the Secure Enclave on macOS, the TPM
-on Windows.
+Hardware-backed temporary AWS credentials: the Secure Enclave on macOS and TPM
+2.0 on Windows and Linux.
 
 ## Status
 
@@ -27,7 +27,7 @@ The long-lived private key is generated inside the Mac’s Secure Enclave, or th
 The two key stores are interchangeable from every other component’s point of view: each generates a non-exportable P-256 signing key, signs without a user-presence prompt, and has no software fallback. [Platform Support](#platform-support) describes where they differ.
 
 ```text
-Secure Enclave (macOS) or TPM (Windows)
+Secure Enclave (macOS) or TPM (Windows and Linux)
 P-256 signing key
         │
         ▼
@@ -63,7 +63,7 @@ Keystone avoids:
 
 Keystone should provide:
 
-* hardware-backed P-256 identity generation — Secure Enclave on macOS, TPM on Windows;
+* hardware-backed P-256 identity generation — Secure Enclave on macOS, TPM on Windows and Linux;
 * unattended P-256 signing after first device unlock;
 * X.509 certificate generation and installation;
 * an optional one-shot external CA;
@@ -150,7 +150,7 @@ The Secure Enclave prevents private-key export. It is not an application-level a
 
 # Platform Support
 
-Keystone supports two hardware key stores:
+Keystone supports these hardware backends:
 
 ```text
 Operating system: macOS
@@ -170,14 +170,35 @@ Signature algorithm: ECDSA with SHA-256
 AWS signing algorithm: AWS4-X509-ECDSA-SHA256
 ```
 
+```text
+Operating system: Linux
+Release architecture: x86-64
+Private-key backend: TPM 2.0 via the kernel resource manager (/dev/tpmrm0)
+Public-key algorithm: P-256
+Signature algorithm: ECDSA with SHA-256
+AWS signing algorithm: AWS4-X509-ECDSA-SHA256
+```
+
+On Linux, Keystone creates a signing key with the fixed-TPM, fixed-parent,
+and sensitive-data-origin attributes under a reproducible owner primary.
+It saves the wrapped private object and public coordinates in the private
+metadata file. The TPM authenticates the wrapped object when it is loaded.
+Keystone verifies the key template and compares the restored public key with
+the one recorded in the metadata.
+The backend only opens the kernel resource manager and never consults a
+TCTI environment override. It allocates no persistent TPM handles, so
+retiring a key means removing its wrapped reference. The owner hierarchy
+must accept empty authorization. File permissions and access to the TPM
+device govern use of the key independently of the desktop lock state.
+
 Intel Macs with a T2 chip may be supported later after integration testing.
 
 Everything above the key store is shared: the same identity records, the same
 ephemeral CA, the same `CreateSession` client, and the same credential-process
 contract. One backend is selected at compile time by target, and a target with
-neither key store gets a backend whose every operation fails closed.
+no supported key store gets a backend whose every operation fails closed.
 
-Three properties are the same on both platforms, and they are what make them
+Three properties are shared by the hardware backends, and they are what make them
 interchangeable:
 
 * the private key cannot be exported. On Windows the key is created with
@@ -219,7 +240,7 @@ Keystone should fail clearly when:
 
 ## File permissions
 
-The rule is the same on both platforms — refuse to read a file another local user
+The rule is shared by the hardware backends — refuse to read a file another local user
 could have written, and never create one they could read — but it is expressed
 differently, because Windows has no mode bits.
 

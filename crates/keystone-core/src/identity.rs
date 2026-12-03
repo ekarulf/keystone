@@ -130,7 +130,7 @@ fn abbreviate(value: &str) -> String {
 /// What kind of key backs an identity.
 ///
 /// Recorded explicitly so Keystone can refuse an identity it does not understand
-/// rather than misinterpreting its opaque reference. The two variants are not
+/// rather than misinterpreting its opaque reference. The variants are not
 /// interchangeable: the reference means different things, and a backend that read
 /// the other's would either fail obscurely or, worse, resolve to some unrelated
 /// key. Each backend checks this field before touching the reference.
@@ -144,6 +144,9 @@ pub enum KeyType {
     /// key blob: CNG persists the key itself and hands back nothing to store.
     #[serde(rename = "windows-tpm-p256-signing")]
     WindowsTpmP256Signing,
+    /// A TPM-generated signing key held as a wrapped TPM object.
+    #[serde(rename = "linux-tpm-p256-signing")]
+    LinuxTpmP256Signing,
 }
 
 impl KeyType {
@@ -156,6 +159,7 @@ impl KeyType {
         match self {
             Self::SecureEnclaveP256Signing => "macOS",
             Self::WindowsTpmP256Signing => "Windows",
+            Self::LinuxTpmP256Signing => "Linux",
         }
     }
 }
@@ -163,8 +167,8 @@ impl KeyType {
 /// The persisted public record of a Keystone identity.
 ///
 /// `opaque_key_reference` is whatever the backend needs to find its key again,
-/// and its meaning depends on `key_type`. Neither form is an exported private
-/// scalar — the private key cannot be reconstructed from either on another device
+/// and its meaning depends on `key_type`. The reference contains no exported private
+/// scalar and cannot be used on another device
 /// — but it is the only handle to the key, so losing or replacing this file makes
 /// the identity unusable.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -178,8 +182,8 @@ pub struct IdentityMetadata {
     /// The backend's handle to the private key, base64-encoded.
     ///
     /// CryptoKit's wrapped Secure Enclave blob for a Secure Enclave key; the CNG
-    /// key name for a Windows TPM key. Base64 either way so the field's encoding
-    /// does not depend on the variant.
+    /// key name for Windows; the wrapped TPM object and its public half for Linux.
+    /// The field is base64 regardless of the variant.
     pub opaque_key_reference: String,
     #[serde(with = "rfc3339")]
     pub created_at: OffsetDateTime,
