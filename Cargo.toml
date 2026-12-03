@@ -11,6 +11,7 @@ repository = "https://github.com/ekarulf/keystone"
 
 [workspace.dependencies]
 keystone-core = { path = "crates/keystone-core" }
+keystone-linux = { path = "crates/keystone-linux" }
 keystone-macos = { path = "crates/keystone-macos" }
 keystone-win32-sys = { path = "crates/keystone-win32-sys" }
 keystone-windows = { path = "crates/keystone-windows" }

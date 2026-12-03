@@ -1,0 +1,21 @@
+[package]
+name = "keystone-linux"
+description = "TPM 2.0-backed signing on Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keystone-core.workspace = true
+keystone-pki.workspace = true
+sha2.workspace = true
+time.workspace = true
+tss-esapi = "=7.7.0"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,4 +1,4 @@
-# Formatting, lints, and tests on both platforms Keystone supports.
+# Formatting, lints, and tests on the platforms Keystone supports.
 #
 # Only first-party actions are used, and the toolchain comes from the `rustup`
 # already on the runner image rather than a third-party setup action. Keystone's
@@ -40,7 +40,7 @@ jobs:
       # failure in one says nothing about the other.
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-latest, windows-latest, ubuntu-24.04]
     steps:
       - uses: actions/checkout@v7
 
@@ -51,6 +51,12 @@ jobs:
           rustup default stable
           rustc --version
           echo "version=$(rustc --version | tr ' ()' '-')" >> "$GITHUB_OUTPUT"
+
+      - name: Install Linux TPM dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libtss2-dev
 
       # The compiler version is part of the key, not just the lockfile: a cached
       # `target` directory built by a different rustc is not reusable, and a
@@ -65,7 +71,7 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ steps.toolchain.outputs.version }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-${{ steps.toolchain.outputs.version }}-
 
-      # Formatting is platform-independent, so it runs once rather than twice.
+      # Formatting is platform-independent, so it runs once.
       - name: cargo fmt
         if: runner.os == 'macOS'
         run: cargo fmt --all --check
@@ -73,7 +79,7 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      # The hardware tests early-return when the platform has no key store, and
+      # The hardware tests are opt-in on Linux or skip without a key store, and
       # GitHub's runners have neither a Secure Enclave nor a TPM. That is the
       # design's fail-closed behaviour observed from the outside: everything
       # that does not need hardware still runs, and nothing silently falls back
@@ -83,8 +89,11 @@ jobs:
         run: cargo test --workspace --locked
 
   msrv:
-    name: msrv (1.88)
-    runs-on: macos-latest
+    name: msrv (1.88, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-24.04]
     steps:
       - uses: actions/checkout@v7
 
@@ -95,5 +104,11 @@ jobs:
         run: |
           rustup toolchain install 1.88 --profile minimal
           rustup default 1.88
+
+      - name: Install Linux TPM dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libtss2-dev
 
       - run: cargo check --workspace --all-targets --locked

@@ -14,6 +14,7 @@ testing = ["dep:p256", "dep:rand"]
 
 [dependencies]
 keystone-core.workspace = true
+keystone-pki.workspace = true
 
 base64.workspace = true
 hex.workspace = true

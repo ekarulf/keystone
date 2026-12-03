@@ -1,7 +1,7 @@
 # Keystone
 
-Hardware-backed temporary AWS credentials on macOS and Windows, plus a Secure
-Enclave SSH agent on macOS.
+Hardware-backed temporary AWS credentials on macOS, Windows, and Linux, plus a
+Secure Enclave SSH agent on macOS.
 
 ## Status
 
@@ -39,7 +39,7 @@ X.509 certificate, then returns ordinary temporary AWS credentials, which Keysto
 emits through the standard AWS `credential_process` contract.
 
 ```text
-Secure Enclave (macOS) or TPM (Windows)
+Secure Enclave (macOS) or TPM (Windows and Linux)
 P-256 signing key
         │
         ▼
@@ -69,7 +69,7 @@ Requires a recent Rust toolchain, and hardware with the key store for the target
 platform: a Mac with a Secure Enclave, or a PC with a TPM 2.0 enabled in firmware.
 There is no software fallback: creating or using a hardware identity requires
 the corresponding key store. SSH identities require the macOS Secure Enclave;
-the Windows TPM backend currently serves the AWS workflow.
+the Windows and Linux TPM backends serve the AWS workflow.
 
 On macOS the Secure Enclave binding compiles a Swift bridge, so Xcode command line
 tools must be installed. On Windows nothing beyond the toolchain is needed; CNG is
@@ -91,25 +91,53 @@ AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar \
   cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu
 ```
 
-That checks the code but runs nothing: the TPM tests need a TPM, so they are
-compiled only for Windows and must be run there.
+That checks the Windows code. The Windows hardware tests need a Windows machine
+with a TPM.
+
+### Linux TPM setup
+
+Keystone uses TPM 2.0 through the Linux kernel resource manager at
+`/dev/tpmrm0`. Enable the TPM in firmware and give the account that runs
+Keystone read/write access to that device. On Debian and Ubuntu, first check
+the device's group with `ls -l /dev/tpmrm0`; if it is `tss`, an administrator
+can run `sudo usermod -aG tss <username>`. Sign out and back in for the
+group change to take effect.
+
+To build on Debian or Ubuntu, install `pkg-config` and `libtss2-dev`, then
+run `cargo build --release --locked -p keystone-cli`. The x86-64 Linux release
+is built on Ubuntu 24.04 and needs the TPM2 TSS ESYS, MU, TCTI loader, and device
+TCTI runtime libraries. On Ubuntu 24.04, these are provided by
+`libtss2-esys-3.0.2-0t64`, `libtss2-mu-4.0.1-0t64`,
+`libtss2-tctildr0t64`, and `libtss2-tcti-device0t64`.
+
+The TPM owner hierarchy must accept empty authorization. Keystone stores
+the wrapped signing key in its private identity metadata and uses transient
+TPM handles. Clearing the TPM or losing the metadata makes the key
+unrecoverable. Linux uses file and TPM-device permissions for unattended
+access, so the macOS screen-lock policy has no effect.
+
+Run the hardware regression test on a machine with a TPM:
+
+```sh
+cargo test --locked -p keystone-linux --test tpm -- --ignored
+```
 
 ## Continuous integration
 
 Two workflows under `.github/workflows`:
 
 * `ci.yml` — formatting, `clippy -D warnings`, and the test suite on macOS and
-  Windows runners, plus a `cargo check` against the declared MSRV of 1.88.
-* `release.yml` — builds `aarch64-apple-darwin` and `x86_64-pc-windows-msvc`
-  binaries, each with a SHA-256 checksum beside it. macOS ships as a `.tar.gz`,
+  Windows and Linux runners, plus a `cargo check` against the declared MSRV of 1.88.
+* `release.yml` — builds `aarch64-apple-darwin`, `x86_64-pc-windows-msvc`, and
+  `x86_64-unknown-linux-gnu` with SHA-256 checksums. macOS and Linux use `.tar.gz`,
   because a tarball is what preserves the executable bit; Windows ships the
   `keystone.exe` itself, since Windows decides executability by extension and a
-  container would only add a step. A `v*` tag drafts a GitHub release with both
+  container would only add a step. A `v*` tag drafts a GitHub release with all three
   attached; a manual dispatch produces the same files as run artifacts and
   publishes nothing.
 
-Neither runner has a Secure Enclave or a TPM, so the hardware tests early-return
-and CI never exercises a signing path. That is the fail-closed design observed
+The CI runners do not provide a Secure Enclave or a TPM. The hardware tests
+skip without the hardware or require an explicit opt-in on Linux. That is the fail-closed design observed
 from the outside, and it is also the limit of what CI can tell you: a release
 binary should be run through `keystone doctor` on real hardware before it is
 published, which is why the release is drafted rather than published outright.

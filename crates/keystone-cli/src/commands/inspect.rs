@@ -42,7 +42,11 @@ pub fn run(context: &Context, args: &ProfileArgs) -> Result<()> {
             }
             out.push(format!(
                 "Key accessibility: {}",
-                profile.key_accessibility.describe()
+                if cfg!(target_os = "linux") {
+                    crate::backend::KeyPolicy::new(profile.key_accessibility).describe()
+                } else {
+                    profile.key_accessibility.describe().to_owned()
+                }
             ));
             out.push(format!("Device URI SAN: {}", key_id.device_san_uri()));
         }
