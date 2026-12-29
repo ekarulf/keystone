@@ -1,79 +1,81 @@
 # Keystone
 
-**Give your computer temporary access to AWS.**
+**Hardware-backed credentials for SSH, AWS, and APIs.**
 
-Run AWS commands and scripts without saving a long-lived AWS access key. Your
-computer proves its identity with a private key that stays in its hardware.
-AWS issues temporary credentials for the role you choose, and Keystone gets
-fresh credentials as needed.
+Keystone lets your tools and scripts authenticate with a private key that
+only your computer can use. The **TPM 2.0** on Windows and Linux or the
+**Secure Enclave** on macOS signs requests. Your tools receive a signature
+or short-lived credentials.
 
-On a Mac, you can also use Keystone to log in to a server with SSH or push code
-to Git with a separate hardware-protected key.
+| Use case | How it works | Platforms |
+| --- | --- | --- |
+| [OpenAI and other APIs](#openai-and-other-apis) | Sign a token for your service or a proxy that holds the API key. | Windows, Linux, macOS |
+| [SSH and Git](#secure-enclave-ssh-agent-macos) | Authenticate to servers and Git hosts with a dedicated SSH agent. | macOS |
+| [AWS CLI and SDKs](#aws-workflow) | Get temporary role credentials through IAM Roles Anywhere. | Windows, Linux, macOS |
+| [Google service accounts](#google-service-accounts) | Get scoped access tokens through AWS federation. | Linux, macOS |
 
 ## Install
 
-On an Apple silicon Mac, install Keystone with Homebrew.
+Download a binary and its SHA-256 checksum from
+[GitHub Releases](https://github.com/ekarulf/keystone/releases) for x86-64
+Windows, x86-64 Linux, or Apple silicon macOS. On Windows and Linux, enable
+TPM 2.0 in firmware. Linux also needs the
+[TPM runtime libraries and device access](#linux-tpm-setup).
+
+On an Apple silicon Mac, you can also install Keystone with Homebrew.
 
 ```sh
 brew install ekarulf/tap/keystone
 ```
 
-[GitHub Releases](https://github.com/ekarulf/keystone/releases) provides binaries
-and SHA-256 checksums for Apple silicon macOS, x86-64 Windows, and x86-64 Linux.
-Keystone uses the Mac's Secure Enclave or an enabled TPM 2.0 on Windows and
-Linux. Linux also needs the [TPM runtime libraries and device access](#linux-tpm-setup).
+## OpenAI and other APIs
 
-## AWS workflow
+Keystone signs short-lived JSON Web Tokens (JWTs) for services you control.
+For example, you can [keep your OpenAI API key on a server](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)
+by running your own proxy. Your client authenticates to the proxy with a
+Keystone token. The proxy verifies the token and uses its API key to call OpenAI.
 
-The example creates a profile named `personal` for a computer named
-`my-laptop`. For the one-time setup, you'll need Node.js, npm, and existing
-AWS credentials that can deploy the generated AWS CDK stack in `us-east-1`.
-
-**Create the device identity.** Run this on the computer that will use AWS.
-Keystone generates its key, issues a device certificate, and writes an
-infrastructure project to `keystone-infra`.
+**Create a device identity.** Run this once for a new profile. The CLI requires
+`--region` at setup, but you can sign tokens locally without an AWS account or
+a certificate.
 
 ```sh
-keystone bootstrap --profile personal --region us-east-1 --ca-mode ephemeral \
-    --device-name my-laptop --generate-cdk ./keystone-infra
+keystone init --profile service --region us-east-1
 ```
 
-**Connect the device to your AWS account.** Review the generated resources
-with `cdk diff`, then deploy them using your existing AWS credentials. The
-default role can establish a session. Add the permissions your workload needs
-to that role before using it to access AWS resources.
+**Register the public key with your proxy.** Generate a certificate signing
+request and use OpenSSL to extract the public key.
 
 ```sh
-cd keystone-infra
-npm install
-npx cdk diff
-npx cdk deploy --outputs-file cdk-outputs.json
-keystone infra cdk sync-profile --profile personal --outputs ./cdk-outputs.json
-keystone test --profile personal
+keystone enroll csr --profile service --output service.csr
+openssl req -in service.csr -pubkey -noout -out service.pub.pem
 ```
 
-**Use it from the AWS CLI.** Add this profile to your AWS config file
-(`~/.aws/config` on macOS and Linux). Set `credential_process` to the absolute
-path to your installed executable. The example uses the default Apple silicon
-Homebrew path. For a custom Homebrew prefix, use the path reported by
-`brew --prefix keystone` followed by `/bin/keystone`.
+Use a trusted channel to give the proxy administrator `service.pub.pem` and
+the device URI printed by `keystone init`. Configure the proxy to
+[verify the ES256 signature](https://www.rfc-editor.org/rfc/rfc8725.html#section-3)
+with that key and check the device URI (`sub`), issuer, audience, and expiry
+before accepting a request.
 
-```ini
-[profile keystone-personal]
-credential_process = /opt/homebrew/opt/keystone/bin/keystone credential-process --profile personal
-region = us-east-1
-```
+**Get a token.** Have your client run this command and send its output as a
+bearer token to your proxy. Use the exact issuer and audience your proxy
+expects, including any trailing slash.
 
 ```sh
-aws sts get-caller-identity --profile keystone-personal
+keystone token \
+  --profile service \
+  --issuer https://auth.example.com \
+  --audience https://proxy.example.com
 ```
 
-The returned ARN identifies the role and the `my-laptop` session. AWS SDKs
-that support process credentials can use the same profile.
+Both values must be absolute HTTPS URLs without embedded credentials or
+fragments. The token expires after five minutes by default. Set `--ttl` to
+a value from `1m` to `15m` to change it. Keep the token out of logs.
 
 ## Secure Enclave SSH agent (macOS)
 
-SSH works independently of AWS enrollment. Create an SSH identity on your Mac
+The SSH agent uses a dedicated Secure Enclave key for SSH logins and Git
+over SSH. It works without a Keystone profile. Create the key on your Mac
 and start the agent in the foreground.
 
 ```sh
@@ -122,53 +124,70 @@ agent supports listing and signing only. Start it again when you need it.
 
 </details>
 
-## Other ways to use a device identity
+## AWS workflow
 
-- **Authenticate to your own service.** `keystone token` prints a short-lived
-  signed token using an existing profile. Configure the service to trust the
-  device's public key and verify the signature, issuer, audience, and expiry.
-- **Access a Google service account (Unix).** `keystone google-token --profile chromebook`
-  uses an enrolled device and the Google policy configured for that profile
-  to obtain a scoped access token. Its output is secret.
-  [Google setup and consumer guide](docs/GOOGLE.md).
+The TPM or Secure Enclave signs an IAM Roles Anywhere `CreateSession` request.
+AWS verifies the signature and the device's X.509 certificate, then issues
+temporary credentials for your role. The AWS CLI and compatible SDKs call
+Keystone through `credential_process` to refresh them as needed, so you can
+run scripts without saving a long-lived AWS access key.
 
-For example, a service that trusts the `service` profile's key can accept a
-token issued for its own URL.
+<details>
+<summary>Set up an AWS profile with the AWS CDK</summary>
 
-```bash
-keystone token \
-  --profile service \
-  --issuer https://auth.example.com \
-  --audience https://api.example.com
+The example creates a profile named `personal` for a computer named
+`my-laptop`. For the one-time setup, you'll need Node.js, npm, and existing
+AWS credentials that can deploy the generated AWS CDK stack in `us-east-1`.
+
+**Create the device identity.** Run this on the computer that will use AWS.
+Keystone generates its key, issues a device certificate, and writes an
+infrastructure project to `keystone-infra`.
+
+```sh
+keystone bootstrap --profile personal --region us-east-1 --ca-mode ephemeral \
+    --device-name my-laptop --generate-cdk ./keystone-infra
 ```
 
-Issuer and audience must be absolute HTTPS URLs without embedded credentials
-or fragments. Use the exact URLs configured on the service, including any
-trailing slash. The default token lifetime is five minutes. Set `--ttl` to a
-value from `1m` to `15m` to change it.
+**Connect the device to your AWS account.** Review the generated resources
+with `cdk diff`, then deploy them using your existing AWS credentials. The
+default role can establish a session. Add the permissions your workload needs
+to that role before using it to access AWS resources.
 
-## Technical details
+```sh
+cd keystone-infra
+npm install
+npx cdk diff
+npx cdk deploy --outputs-file cdk-outputs.json
+keystone infra cdk sync-profile --profile personal --outputs ./cdk-outputs.json
+keystone test --profile personal
+```
 
-- **AWS authentication.** The Secure Enclave or TPM signs an IAM Roles Anywhere
-  `CreateSession` request with a non-exportable P-256 key. AWS checks the
-  X.509 device certificate and signature. Keystone hands the temporary
-  credentials to the CLI or SDK through `credential_process`. Local programs
-  running as your user can still request credentials, and issued credentials
-  remain usable until they expire.
-- **Certificates.** The default bootstrap issues one device certificate and
-  discards the temporary certificate authority (CA) key. For multiple devices
-  or repeat issuance under the same trust anchor, use the reusable CA below.
-- **SSH and service tokens.** The macOS SSH agent signs with a separate
-  Secure Enclave P-256 key using [OpenSSH's ECDSA format](https://www.rfc-editor.org/rfc/rfc5656).
-  The default key policy allows signing after the first unlock without a Touch ID
-  prompt. Service tokens use the AWS profile's device key to sign ES256 JWTs.
+**Use it from the AWS CLI.** Add this profile to your AWS config file
+(`~/.aws/config` on macOS and Linux). Set `credential_process` to the absolute
+path to your installed executable. The example uses the default Apple silicon
+Homebrew path. For a custom Homebrew prefix, use the path reported by
+`brew --prefix keystone` followed by `/bin/keystone`.
 
-The [design document](docs/DESIGN.md) covers the trust model, key storage,
-certificate rotation, and revocation.
+```ini
+[profile keystone-personal]
+credential_process = /opt/homebrew/opt/keystone/bin/keystone credential-process --profile personal
+region = us-east-1
+```
+
+```sh
+aws sts get-caller-identity --profile keystone-personal
+```
+
+The returned ARN identifies the role and the `my-laptop` session. AWS SDKs
+that support process credentials can use the same profile.
+
+</details>
 
 ### KMS-backed reusable CA
 
-Administrators can issue or renew certificates for a group using an existing
+By default, `keystone bootstrap` issues one device certificate and discards
+the temporary certificate authority (CA) key. To issue or renew certificates
+for multiple devices under one trust anchor, administrators can use an existing
 AWS KMS key. Create it with key spec `ECC_NIST_P256`, usage `SIGN_VERIFY`, and
 algorithm `ECDSA_SHA_256`. The CA private key stays in KMS. Enrolled devices
 need no KMS permissions.
@@ -243,6 +262,31 @@ Anyone who can sign with the KMS key can issue certificates for this CA.
 Restrict that permission to administrators.
 
 </details>
+
+## Google service accounts
+
+On Linux and macOS, Keystone can exchange temporary AWS credentials for a
+scoped Google access token. Start with an [enrolled AWS profile](#aws-workflow)
+and follow the [Google setup and consumer guide](docs/GOOGLE.md) to configure
+federation, the service account, and the allowed scopes.
+
+```sh
+keystone google-token --profile chromebook
+```
+
+The command prints JSON containing the access token. Treat the output as secret.
+
+## Technical details
+
+Keystone generates non-exportable P-256 signing keys. If the hardware is
+unavailable, signing fails. The macOS SSH agent uses
+[OpenSSH's ECDSA format](https://www.rfc-editor.org/rfc/rfc5656) and, by default,
+can sign after the first unlock without a Touch ID prompt.
+
+Programs running as your user may still request signatures or credentials.
+Anyone who obtains a bearer token or temporary credentials can use them until
+they expire. The [design document](docs/DESIGN.md) covers the trust model,
+key storage, certificate rotation, and revocation.
 
 ## Building
 
